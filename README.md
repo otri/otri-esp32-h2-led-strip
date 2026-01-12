@@ -18,9 +18,9 @@ ESP32-H2 firmware for driving an 80-pixel WS2812 LED strip on GPIO 8 and exposin
 - Use `idf.py flash monitor` for flashing and logs
 
 ## ESP-IDF Setup (macOS)
-1) Clone ESP-IDF (shallow) and install tools:
+1) Clone ESP-IDF `v5.4.1` (shallow) and install tools:
 ```bash
-git clone -b v5.2.2 --depth 1 --filter=blob:none --recurse-submodules --shallow-submodules https://github.com/espressif/esp-idf.git
+git clone -b v5.4.1 --depth 1 --filter=blob:none --recurse-submodules --shallow-submodules https://github.com/espressif/esp-idf.git
 cd esp-idf
 ./install.sh
 ```
@@ -47,12 +47,21 @@ ESP-Matter uses its own repo and pins a specific ESP-IDF version. For Thread + M
 git clone --recursive https://github.com/espressif/esp-matter.git
 cd esp-matter
 ```
+Optional lighter clone (shallow + shallow submodules):
+```bash
+git clone --depth 1 --recurse-submodules --shallow-submodules https://github.com/espressif/esp-matter.git
+cd esp-matter
+```
 2) Use the ESP-IDF version recommended by ESP-Matter:
-- Check the ESP-Matter release notes or `idf_version` in the repo metadata.
+- ESP-Matter currently pins ESP-IDF `v5.4.1`.
 - Install that ESP-IDF version in a separate directory (pin it explicitly).
 3) Source the matching ESP-IDF environment:
 ```bash
 source /path/to/esp-idf/export.sh
+```
+If you keep the SDKs in this repo, you can use:
+```bash
+source /Users/otri/Projects/Experimental/ESP32-H2-LEDStrip/export.sh
 ```
 4) Build the ESP-Matter light example to verify the toolchain:
 ```bash

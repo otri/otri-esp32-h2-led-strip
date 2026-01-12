@@ -31,6 +31,11 @@
 7) Bind Matter color/brightness updates to the LED strip driver.
 8) Commission the device and verify control from Apple Home/Matter controller.
 
+## ESP-Matter Integration Notes
+- ESP-Matter requires its own repo and submodules; clone into `esp-matter/`.
+- Follow the ESP-Matter release notes to pin the matching ESP-IDF version (currently `v5.4.1`).
+- Expect a large clone due to submodules and third-party dependencies.
+
 ## Best Practices for Flashing ESP32-H2
 - Use ESP-IDF tools (`idf.py`) for build and flashing.
 - Use a reliable USB cable and stable power during flashing.

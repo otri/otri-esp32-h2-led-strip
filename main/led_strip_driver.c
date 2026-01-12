@@ -4,16 +4,17 @@
 #include "freertos/task.h"
 #include "esp_err.h"
 #include "esp_log.h"
+#include "driver/rmt.h"
 #include "led_strip.h"
 
 #define LED_STRIP_GPIO 8
 #define LED_STRIP_LED_NUM 80
-#define LED_STRIP_RMT_RES_HZ 10000000
+#define LED_STRIP_RMT_CHANNEL RMT_CHANNEL_0
 
 static const char *TAG = "ledstrip";
 
 typedef struct {
-    led_strip_handle_t strip;
+    led_strip_t *strip;
     uint8_t red;
     uint8_t green;
     uint8_t blue;
@@ -50,35 +51,31 @@ static void led_strip_driver_apply(void)
     }
 
     for (int i = 0; i < LED_STRIP_LED_NUM; i++) {
-        led_strip_set_pixel(s_state.strip, i, red, green, blue);
+        s_state.strip->set_pixel(s_state.strip, i, red, green, blue);
     }
-    led_strip_refresh(s_state.strip);
+    s_state.strip->refresh(s_state.strip, 100);
 }
 
 esp_err_t led_strip_driver_init(void)
 {
-    led_strip_config_t strip_config = {
-        .strip_gpio_num = LED_STRIP_GPIO,
-        .max_leds = LED_STRIP_LED_NUM,
-        .led_model = LED_MODEL_WS2812,
-        .color_component_format = LED_STRIP_COLOR_COMPONENT_FMT_GRB,
-        .flags = {
-            .invert_out = false,
-        },
-    };
-    led_strip_rmt_config_t rmt_config = {
-        .clk_src = RMT_CLK_SRC_DEFAULT,
-        .resolution_hz = LED_STRIP_RMT_RES_HZ,
-        .mem_block_symbols = 64,
-        .flags = {
-            .with_dma = false,
-        },
-    };
-
-    esp_err_t err = led_strip_new_rmt_device(&strip_config, &rmt_config, &s_state.strip);
+    rmt_config_t rmt_cfg = RMT_DEFAULT_CONFIG_TX(LED_STRIP_GPIO, LED_STRIP_RMT_CHANNEL);
+    rmt_cfg.clk_div = 2;
+    esp_err_t err = rmt_config(&rmt_cfg);
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to init led strip: %s", esp_err_to_name(err));
+        ESP_LOGE(TAG, "rmt_config failed: %s", esp_err_to_name(err));
         return err;
+    }
+    err = rmt_driver_install(rmt_cfg.channel, 0, 0);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "rmt_driver_install failed: %s", esp_err_to_name(err));
+        return err;
+    }
+
+    led_strip_config_t strip_config = LED_STRIP_DEFAULT_CONFIG(LED_STRIP_LED_NUM, (led_strip_dev_t)rmt_cfg.channel);
+    s_state.strip = led_strip_new_rmt_ws2812(&strip_config);
+    if (s_state.strip == NULL) {
+        ESP_LOGE(TAG, "Failed to init led strip");
+        return ESP_FAIL;
     }
 
     led_strip_driver_apply();
@@ -111,7 +108,7 @@ void led_strip_driver_clear(void)
     if (s_state.strip == NULL) {
         return;
     }
-    led_strip_clear(s_state.strip);
+    s_state.strip->clear(s_state.strip, 100);
 }
 
 static void led_strip_driver_chase(uint8_t red, uint8_t green, uint8_t blue, int delay_ms)
@@ -121,9 +118,9 @@ static void led_strip_driver_chase(uint8_t red, uint8_t green, uint8_t blue, int
     }
 
     for (int i = 0; i < LED_STRIP_LED_NUM; i++) {
-        led_strip_clear(s_state.strip);
-        led_strip_set_pixel(s_state.strip, i, red, green, blue);
-        led_strip_refresh(s_state.strip);
+        s_state.strip->clear(s_state.strip, 100);
+        s_state.strip->set_pixel(s_state.strip, i, red, green, blue);
+        s_state.strip->refresh(s_state.strip, 100);
         vTaskDelay(pdMS_TO_TICKS(delay_ms));
     }
 }
