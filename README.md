@@ -5,7 +5,7 @@ ESP32-H2 firmware for driving an 80-pixel WS2812 LED strip on GPIO 8 and exposin
 ## Goals
 - Drive a WS2812 LED strip (80 LEDs) using RMT
 - Advertise the device on Thread as `OTri-LED1`
-- Expose an RGB controllable light interface
+- Expose an RGB controllable light interface via Matter-over-Thread
 
 ## Hardware
 - ESP32-H2 module
@@ -37,6 +37,33 @@ idf.py set-target esp32h2
 Notes:
 - `install.sh` creates and manages an ESP-IDF Python venv under `esp-idf/tools/python_env`.
 - If you prefer a different ESP-IDF version, change the `-b` tag above.
+
+## Matter (ESP-Matter) Notes
+ESP-Matter uses its own repo and pins a specific ESP-IDF version. For Thread + Matter, we will base this project on the official ESP-Matter tree and the recommended ESP-IDF release.
+
+## ESP-Matter Setup (macOS)
+1) Clone ESP-Matter (official) and sync submodules:
+```bash
+git clone --recursive https://github.com/espressif/esp-matter.git
+cd esp-matter
+```
+2) Use the ESP-IDF version recommended by ESP-Matter:
+- Check the ESP-Matter release notes or `idf_version` in the repo metadata.
+- Install that ESP-IDF version in a separate directory (pin it explicitly).
+3) Source the matching ESP-IDF environment:
+```bash
+source /path/to/esp-idf/export.sh
+```
+4) Build the ESP-Matter light example to verify the toolchain:
+```bash
+cd examples/light
+idf.py set-target esp32h2
+idf.py build
+```
+
+Notes:
+- ESP-Matter and ESP-IDF versions must match the ESP-Matter release guidance.
+- We will transplant the LED strip driver into the ESP-Matter light example and bind it to the Matter color/brightness callbacks.
 - If you prefer a different ESP-IDF version, change the `-b` tag above.
 
 ## Project Plan
