@@ -17,31 +17,26 @@ ESP32-H2 firmware for driving an 80-pixel WS2812 LED strip on GPIO 8 and exposin
 - Set target once: `idf.py set-target esp32h2`
 - Use `idf.py flash monitor` for flashing and logs
 
-## ESP-IDF Setup With Conda (macOS)
-1) Create and activate a dedicated environment:
+## ESP-IDF Setup (macOS)
+1) Clone ESP-IDF (shallow) and install tools:
 ```bash
-conda create -n esp-idf python=3.11
-conda activate esp-idf
-```
-2) Clone ESP-IDF and install tools:
-```bash
-git clone -b v5.2.2 --recursive https://github.com/espressif/esp-idf.git
+git clone -b v5.2.2 --depth 1 --filter=blob:none --recurse-submodules --shallow-submodules https://github.com/espressif/esp-idf.git
 cd esp-idf
 ./install.sh
 ```
-3) Export the environment for each new shell:
+2) Export the environment for each new shell:
 ```bash
 source export.sh
 ```
-4) Use from this project:
+3) Use from this project:
 ```bash
 cd /Users/otri/Projects/Experimental/ESP32-H2-LEDStrip
 idf.py set-target esp32h2
 ```
 
 Notes:
-- Keep the conda environment activated any time you build or flash.
-- `idf_tools.py` is called by `install.sh`, so you can stick to the standard scripts.
+- `install.sh` creates and manages an ESP-IDF Python venv under `esp-idf/tools/python_env`.
+- If you prefer a different ESP-IDF version, change the `-b` tag above.
 - If you prefer a different ESP-IDF version, change the `-b` tag above.
 
 ## Project Plan

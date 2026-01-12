@@ -21,6 +21,15 @@
 - Configure Thread networking and set the device name to `OTri-LED1`.
 - Expose an RGB controllable light service over Thread.
 
+## Implementation Outline
+1) Create an ESP-IDF project scaffold and set target to `esp32h2`.
+2) Add an RMT-based WS2812 driver (timing, reset latch, and buffer format).
+3) Define LED strip configuration (GPIO 8, 80 LEDs) and basic init/clear.
+4) Implement a simple test pattern (solid color, chase, and brightness test).
+5) Add a lightweight RGB control API (set/get color and brightness).
+6) Integrate Thread networking and advertise the device name `OTri-LED1`.
+7) Expose RGB control over Thread and verify end-to-end control.
+
 ## Best Practices for Flashing ESP32-H2
 - Use ESP-IDF tools (`idf.py`) for build and flashing.
 - Use a reliable USB cable and stable power during flashing.
