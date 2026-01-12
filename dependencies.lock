@@ -147,6 +147,6 @@ direct_dependencies:
 - espressif/json_parser
 - espressif/led_strip
 - espressif/mdns
-manifest_hash: b24ba515c1c8369695aebeccf117e39756ac88b41361b56f7af58ba642248858
+manifest_hash: 95a6544421052294f3f7f282c232bc16f7213e35c32eb917457e828a51245771
 target: esp32h2
 version: 2.0.0

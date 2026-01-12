@@ -77,3 +77,6 @@ Notes:
 
 ## Project Plan
 See `build-plan.md` for the detailed build plan and best practices.
+
+## Partition Table
+This project uses a custom partition table (`partitions.csv`) to give the Matter app more space. If you change features or hit size limits, adjust the `factory` and `storage` sizes in `partitions.csv` and rebuild.
