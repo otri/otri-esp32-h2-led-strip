@@ -1,0 +1,16 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# ESP-IDF build outputs
+build/
+
+# ESP-IDF tooling
+.sdkconfig
+.sdkconfig.old
+sdkconfig
+sdkconfig.old
+
+# VS Code (optional)
+.vscode/
