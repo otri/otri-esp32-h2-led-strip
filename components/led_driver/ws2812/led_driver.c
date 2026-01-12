@@ -18,6 +18,7 @@
 #include <led_driver.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
 
 #define LED_STRIP_LED_NUM 80
 #define LED_STRIP_REFRESH_TIMEOUT_MS 100
@@ -26,19 +27,29 @@
 
 static const char *TAG = "led_driver_ws2812";
 static bool current_power = false;
+static bool desired_power = false;
 static uint8_t current_brightness = 0;
 static uint32_t current_temp = 0;
 static HS_color_t current_HS = {0, 0};
 static RGB_color_t current_rgb = {0, 0, 0};
+static RGB_color_t start_rgb = {0, 0, 0};
+static RGB_color_t target_rgb = {0, 0, 0};
+static int fade_progress = 0;
+static led_strip_t *strip_handle = NULL;
+static SemaphoreHandle_t state_lock = NULL;
 
-static esp_err_t led_driver_apply_rgb(led_driver_handle_t handle, const RGB_color_t *rgb)
+static bool rgb_equal(const RGB_color_t *a, const RGB_color_t *b)
 {
-    if (!handle) {
+    return (a->red == b->red) && (a->green == b->green) && (a->blue == b->blue);
+}
+
+static esp_err_t led_driver_apply_rgb(led_strip_t *strip, const RGB_color_t *rgb)
+{
+    if (!strip) {
         ESP_LOGE(TAG, "led driver handle cannot be NULL");
         return ESP_FAIL;
     }
 
-    led_strip_t *strip = (led_strip_t *)handle;
     for (int i = 0; i < LED_STRIP_LED_NUM; i++) {
         esp_err_t err = strip->set_pixel(strip, i, rgb->red, rgb->green, rgb->blue);
         if (err != ESP_OK) {
@@ -54,36 +65,75 @@ static esp_err_t led_driver_apply_rgb(led_driver_handle_t handle, const RGB_colo
     return err;
 }
 
-static esp_err_t led_driver_fade_to_rgb(led_driver_handle_t handle, const RGB_color_t *target)
-{
-    int steps = LED_FADE_DURATION_MS / LED_FADE_STEP_MS;
-    if (steps <= 0) {
-        current_rgb = *target;
-        return led_driver_apply_rgb(handle, target);
-    }
-
-    RGB_color_t start = current_rgb;
-    esp_err_t err = ESP_OK;
-    for (int step = 1; step <= steps; step++) {
-        RGB_color_t blended = {
-            .red = (uint8_t)(start.red + ((int)target->red - start.red) * step / steps),
-            .green = (uint8_t)(start.green + ((int)target->green - start.green) * step / steps),
-            .blue = (uint8_t)(start.blue + ((int)target->blue - start.blue) * step / steps),
-        };
-        err = led_driver_apply_rgb(handle, &blended);
-        if (err != ESP_OK) {
-            break;
-        }
-        vTaskDelay(pdMS_TO_TICKS(LED_FADE_STEP_MS));
-    }
-
-    current_rgb = *target;
-    return err;
-}
-
 static void led_driver_hs_to_rgb(uint8_t brightness, RGB_color_t *rgb)
 {
     hsv_to_rgb(current_HS, brightness, rgb);
+}
+
+static void led_driver_update_target_locked(const RGB_color_t *new_target)
+{
+    start_rgb = current_rgb;
+    target_rgb = *new_target;
+    fade_progress = 0;
+}
+
+static void led_driver_fade_task(void *arg)
+{
+    const int steps = LED_FADE_DURATION_MS / LED_FADE_STEP_MS;
+    for (;;) {
+        led_strip_t *strip = NULL;
+        RGB_color_t next = {0, 0, 0};
+        bool do_update = false;
+        bool reached = false;
+        bool desired_on = false;
+
+        if (state_lock) {
+            xSemaphoreTake(state_lock, portMAX_DELAY);
+        }
+
+        strip = strip_handle;
+        desired_on = desired_power;
+
+        if (strip && !rgb_equal(&current_rgb, &target_rgb)) {
+            int local_steps = (steps > 0) ? steps : 1;
+            if (fade_progress == 0) {
+                start_rgb = current_rgb;
+            }
+            fade_progress++;
+            if (fade_progress > local_steps) {
+                fade_progress = local_steps;
+            }
+            next.red = (uint8_t)(start_rgb.red + ((int)target_rgb.red - start_rgb.red) * fade_progress / local_steps);
+            next.green = (uint8_t)(start_rgb.green + ((int)target_rgb.green - start_rgb.green) * fade_progress / local_steps);
+            next.blue = (uint8_t)(start_rgb.blue + ((int)target_rgb.blue - start_rgb.blue) * fade_progress / local_steps);
+            current_rgb = next;
+            do_update = true;
+            if (fade_progress >= local_steps) {
+                reached = true;
+                current_rgb = target_rgb;
+            }
+        } else {
+            fade_progress = 0;
+        }
+
+        if (reached) {
+            if (!desired_on && rgb_equal(&target_rgb, &(RGB_color_t){0, 0, 0})) {
+                current_power = false;
+            } else if (desired_on) {
+                current_power = true;
+            }
+        }
+
+        if (state_lock) {
+            xSemaphoreGive(state_lock);
+        }
+
+        if (do_update && strip) {
+            led_driver_apply_rgb(strip, &current_rgb);
+        }
+
+        vTaskDelay(pdMS_TO_TICKS(LED_FADE_STEP_MS));
+    }
 }
 
 led_driver_handle_t led_driver_init(led_driver_config_t *config)
@@ -109,84 +159,122 @@ led_driver_handle_t led_driver_init(led_driver_config_t *config)
         ESP_LOGE(TAG, "WS2812 driver install failed");
         return NULL;
     }
+
+    strip_handle = strip;
     current_rgb = (RGB_color_t){0, 0, 0};
+    target_rgb = current_rgb;
+    start_rgb = current_rgb;
+    fade_progress = 0;
+    desired_power = false;
+    current_power = false;
+
+    if (!state_lock) {
+        state_lock = xSemaphoreCreateMutex();
+    }
+    if (state_lock) {
+        xTaskCreate(led_driver_fade_task, "led_fade", 4096, NULL, 5, NULL);
+    }
+
+    led_driver_apply_rgb(strip_handle, &current_rgb);
     return (led_driver_handle_t)strip;
 }
 
 esp_err_t led_driver_set_power(led_driver_handle_t handle, bool power)
 {
-    if (power == current_power) {
-        return ESP_OK;
+    (void)handle;
+    if (!state_lock) {
+        return ESP_FAIL;
     }
 
+    xSemaphoreTake(state_lock, portMAX_DELAY);
+    desired_power = power;
     if (power) {
         current_power = true;
         RGB_color_t target = {0, 0, 0};
         led_driver_hs_to_rgb(current_brightness, &target);
-        current_rgb = (RGB_color_t){0, 0, 0};
-        return led_driver_fade_to_rgb(handle, &target);
+        led_driver_update_target_locked(&target);
+    } else {
+        RGB_color_t off = {0, 0, 0};
+        led_driver_update_target_locked(&off);
     }
-
-    RGB_color_t off = {0, 0, 0};
-    esp_err_t err = led_driver_fade_to_rgb(handle, &off);
-    current_power = false;
-    return err;
+    xSemaphoreGive(state_lock);
+    return ESP_OK;
 }
 
 esp_err_t led_driver_set_brightness(led_driver_handle_t handle, uint8_t brightness)
 {
+    (void)handle;
     if (brightness != 0) {
         current_brightness = brightness;
     }
-    if (!current_power) {
+    if (!desired_power || !state_lock) {
         return ESP_OK;
     }
     RGB_color_t target = {0, 0, 0};
     led_driver_hs_to_rgb(brightness, &target);
-    return led_driver_fade_to_rgb(handle, &target);
+    xSemaphoreTake(state_lock, portMAX_DELAY);
+    led_driver_update_target_locked(&target);
+    xSemaphoreGive(state_lock);
+    return ESP_OK;
 }
 
 esp_err_t led_driver_set_hue(led_driver_handle_t handle, uint16_t hue)
 {
+    (void)handle;
     current_HS.hue = hue;
-    if (!current_power) {
+    if (!desired_power || !state_lock) {
         return ESP_OK;
     }
     RGB_color_t target = {0, 0, 0};
     led_driver_hs_to_rgb(current_brightness, &target);
-    return led_driver_fade_to_rgb(handle, &target);
+    xSemaphoreTake(state_lock, portMAX_DELAY);
+    led_driver_update_target_locked(&target);
+    xSemaphoreGive(state_lock);
+    return ESP_OK;
 }
 
 esp_err_t led_driver_set_saturation(led_driver_handle_t handle, uint8_t saturation)
 {
+    (void)handle;
     current_HS.saturation = saturation;
-    if (!current_power) {
+    if (!desired_power || !state_lock) {
         return ESP_OK;
     }
     RGB_color_t target = {0, 0, 0};
     led_driver_hs_to_rgb(current_brightness, &target);
-    return led_driver_fade_to_rgb(handle, &target);
+    xSemaphoreTake(state_lock, portMAX_DELAY);
+    led_driver_update_target_locked(&target);
+    xSemaphoreGive(state_lock);
+    return ESP_OK;
 }
 
 esp_err_t led_driver_set_temperature(led_driver_handle_t handle, uint32_t temperature)
 {
+    (void)handle;
     current_temp = temperature;
     temp_to_hs(current_temp, &current_HS);
-    if (!current_power) {
+    if (!desired_power || !state_lock) {
         return ESP_OK;
     }
     RGB_color_t target = {0, 0, 0};
     led_driver_hs_to_rgb(current_brightness, &target);
-    return led_driver_fade_to_rgb(handle, &target);
+    xSemaphoreTake(state_lock, portMAX_DELAY);
+    led_driver_update_target_locked(&target);
+    xSemaphoreGive(state_lock);
+    return ESP_OK;
 }
 
 esp_err_t led_driver_set_xy(led_driver_handle_t handle, uint16_t x, uint16_t y)
 {
-    if (!current_power) {
+    (void)handle;
+    if (!desired_power || !state_lock) {
         return ESP_OK;
     }
     XY_color_t xy_color = {x, y};
     RGB_color_t target = {0, 0, 0};
     xy_to_rgb(xy_color, current_brightness, &target);
-    return led_driver_fade_to_rgb(handle, &target);
+    xSemaphoreTake(state_lock, portMAX_DELAY);
+    led_driver_update_target_locked(&target);
+    xSemaphoreGive(state_lock);
+    return ESP_OK;
 }
