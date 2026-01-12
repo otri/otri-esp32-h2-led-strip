@@ -29,7 +29,22 @@ static uint16_t current_y = 0;
 
 static esp_err_t app_driver_light_set_power(led_driver_handle_t handle, esp_matter_attr_val_t *val)
 {
-    return led_driver_set_power(handle, val->val.b);
+    esp_err_t err = led_driver_set_power(handle, val->val.b);
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    if (val->val.b) {
+        attribute_t *level_attr = attribute::get(light_endpoint_id, LevelControl::Id, LevelControl::Attributes::CurrentLevel::Id);
+        if (level_attr) {
+            esp_matter_attr_val_t level_val = esp_matter_invalid(NULL);
+            attribute::get_val(level_attr, &level_val);
+            int value = REMAP_TO_RANGE(level_val.val.u8, MATTER_BRIGHTNESS, STANDARD_BRIGHTNESS);
+            err = led_driver_set_brightness(handle, value);
+        }
+    }
+
+    return err;
 }
 
 static esp_err_t app_driver_light_set_brightness(led_driver_handle_t handle, esp_matter_attr_val_t *val)
