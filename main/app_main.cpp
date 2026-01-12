@@ -24,6 +24,7 @@
 
 #include <app/server/CommissioningWindowManager.h>
 #include <app/server/Server.h>
+#include <setup_payload/OnboardingCodesUtil.h>
 
 #ifdef CONFIG_ENABLE_SET_CERT_DECLARATION_API
 #include <esp_matter_providers.h>
@@ -61,6 +62,10 @@ static void app_event_cb(const ChipDeviceEvent *event, intptr_t arg)
         ESP_LOGI(TAG, "Interface IP Address changed");
         break;
 
+    case chip::DeviceLayer::DeviceEventType::kCHIPoBLEAdvertisingChange:
+        ESP_LOGI(TAG, "CHIPoBLE advertising change: %d", event->CHIPoBLEAdvertisingChange.Result);
+        break;
+
     case chip::DeviceLayer::DeviceEventType::kCommissioningComplete:
         ESP_LOGI(TAG, "Commissioning complete");
         MEMORY_PROFILER_DUMP_HEAP_STAT("commissioning complete");
@@ -80,6 +85,7 @@ static void app_event_cb(const ChipDeviceEvent *event, intptr_t arg)
 
     case chip::DeviceLayer::DeviceEventType::kCommissioningWindowOpened:
         ESP_LOGI(TAG, "Commissioning window opened");
+        PrintOnboardingCodes(chip::RendezvousInformationFlags(chip::RendezvousInformationFlag::kBLE));
         MEMORY_PROFILER_DUMP_HEAP_STAT("commissioning window opened");
         break;
 
