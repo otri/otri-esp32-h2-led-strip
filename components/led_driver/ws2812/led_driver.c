@@ -16,18 +16,22 @@
 #include <esp_log.h>
 #include <led_strip.h>
 #include <led_driver.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 #define LED_STRIP_LED_NUM 80
 #define LED_STRIP_REFRESH_TIMEOUT_MS 100
+#define LED_FADE_DURATION_MS 200
+#define LED_FADE_STEP_MS 10
 
 static const char *TAG = "led_driver_ws2812";
 static bool current_power = false;
 static uint8_t current_brightness = 0;
 static uint32_t current_temp = 0;
 static HS_color_t current_HS = {0, 0};
-static RGB_color_t mRGB;
+static RGB_color_t current_rgb = {0, 0, 0};
 
-static esp_err_t led_driver_set_RGB(led_driver_handle_t handle)
+static esp_err_t led_driver_apply_rgb(led_driver_handle_t handle, const RGB_color_t *rgb)
 {
     if (!handle) {
         ESP_LOGE(TAG, "led driver handle cannot be NULL");
@@ -36,7 +40,7 @@ static esp_err_t led_driver_set_RGB(led_driver_handle_t handle)
 
     led_strip_t *strip = (led_strip_t *)handle;
     for (int i = 0; i < LED_STRIP_LED_NUM; i++) {
-        esp_err_t err = strip->set_pixel(strip, i, mRGB.red, mRGB.green, mRGB.blue);
+        esp_err_t err = strip->set_pixel(strip, i, rgb->red, rgb->green, rgb->blue);
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "strip_set_pixel failed");
             return err;
@@ -48,6 +52,38 @@ static esp_err_t led_driver_set_RGB(led_driver_handle_t handle)
         ESP_LOGE(TAG, "strip_refresh failed");
     }
     return err;
+}
+
+static esp_err_t led_driver_fade_to_rgb(led_driver_handle_t handle, const RGB_color_t *target)
+{
+    int steps = LED_FADE_DURATION_MS / LED_FADE_STEP_MS;
+    if (steps <= 0) {
+        current_rgb = *target;
+        return led_driver_apply_rgb(handle, target);
+    }
+
+    RGB_color_t start = current_rgb;
+    esp_err_t err = ESP_OK;
+    for (int step = 1; step <= steps; step++) {
+        RGB_color_t blended = {
+            .red = (uint8_t)(start.red + ((int)target->red - start.red) * step / steps),
+            .green = (uint8_t)(start.green + ((int)target->green - start.green) * step / steps),
+            .blue = (uint8_t)(start.blue + ((int)target->blue - start.blue) * step / steps),
+        };
+        err = led_driver_apply_rgb(handle, &blended);
+        if (err != ESP_OK) {
+            break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(LED_FADE_STEP_MS));
+    }
+
+    current_rgb = *target;
+    return err;
+}
+
+static void led_driver_hs_to_rgb(uint8_t brightness, RGB_color_t *rgb)
+{
+    hsv_to_rgb(current_HS, brightness, rgb);
 }
 
 led_driver_handle_t led_driver_init(led_driver_config_t *config)
@@ -73,13 +109,28 @@ led_driver_handle_t led_driver_init(led_driver_config_t *config)
         ESP_LOGE(TAG, "WS2812 driver install failed");
         return NULL;
     }
+    current_rgb = (RGB_color_t){0, 0, 0};
     return (led_driver_handle_t)strip;
 }
 
 esp_err_t led_driver_set_power(led_driver_handle_t handle, bool power)
 {
-    current_power = power;
-    return led_driver_set_brightness(handle, current_brightness);
+    if (power == current_power) {
+        return ESP_OK;
+    }
+
+    if (power) {
+        current_power = true;
+        RGB_color_t target = {0, 0, 0};
+        led_driver_hs_to_rgb(current_brightness, &target);
+        current_rgb = (RGB_color_t){0, 0, 0};
+        return led_driver_fade_to_rgb(handle, &target);
+    }
+
+    RGB_color_t off = {0, 0, 0};
+    esp_err_t err = led_driver_fade_to_rgb(handle, &off);
+    current_power = false;
+    return err;
 }
 
 esp_err_t led_driver_set_brightness(led_driver_handle_t handle, uint8_t brightness)
@@ -88,41 +139,54 @@ esp_err_t led_driver_set_brightness(led_driver_handle_t handle, uint8_t brightne
         current_brightness = brightness;
     }
     if (!current_power) {
-        brightness = 0;
+        return ESP_OK;
     }
-    hsv_to_rgb(current_HS, brightness, &mRGB);
-    return led_driver_set_RGB(handle);
+    RGB_color_t target = {0, 0, 0};
+    led_driver_hs_to_rgb(brightness, &target);
+    return led_driver_fade_to_rgb(handle, &target);
 }
 
 esp_err_t led_driver_set_hue(led_driver_handle_t handle, uint16_t hue)
 {
-    uint8_t brightness = current_power ? current_brightness : 0;
     current_HS.hue = hue;
-    hsv_to_rgb(current_HS, brightness, &mRGB);
-    return led_driver_set_RGB(handle);
+    if (!current_power) {
+        return ESP_OK;
+    }
+    RGB_color_t target = {0, 0, 0};
+    led_driver_hs_to_rgb(current_brightness, &target);
+    return led_driver_fade_to_rgb(handle, &target);
 }
 
 esp_err_t led_driver_set_saturation(led_driver_handle_t handle, uint8_t saturation)
 {
-    uint8_t brightness = current_power ? current_brightness : 0;
     current_HS.saturation = saturation;
-    hsv_to_rgb(current_HS, brightness, &mRGB);
-    return led_driver_set_RGB(handle);
+    if (!current_power) {
+        return ESP_OK;
+    }
+    RGB_color_t target = {0, 0, 0};
+    led_driver_hs_to_rgb(current_brightness, &target);
+    return led_driver_fade_to_rgb(handle, &target);
 }
 
 esp_err_t led_driver_set_temperature(led_driver_handle_t handle, uint32_t temperature)
 {
-    uint8_t brightness = current_power ? current_brightness : 0;
     current_temp = temperature;
     temp_to_hs(current_temp, &current_HS);
-    hsv_to_rgb(current_HS, brightness, &mRGB);
-    return led_driver_set_RGB(handle);
+    if (!current_power) {
+        return ESP_OK;
+    }
+    RGB_color_t target = {0, 0, 0};
+    led_driver_hs_to_rgb(current_brightness, &target);
+    return led_driver_fade_to_rgb(handle, &target);
 }
 
 esp_err_t led_driver_set_xy(led_driver_handle_t handle, uint16_t x, uint16_t y)
 {
-    uint8_t brightness = current_power ? current_brightness : 0;
+    if (!current_power) {
+        return ESP_OK;
+    }
     XY_color_t xy_color = {x, y};
-    xy_to_rgb(xy_color, brightness, &mRGB);
-    return led_driver_set_RGB(handle);
+    RGB_color_t target = {0, 0, 0};
+    xy_to_rgb(xy_color, current_brightness, &target);
+    return led_driver_fade_to_rgb(handle, &target);
 }
