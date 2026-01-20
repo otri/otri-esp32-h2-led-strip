@@ -1,4 +1,5 @@
 # ESP32-H2 LED Strip
+By [Aaron Hilton](https://aaronhilton.com)
 
 ## Motivation
 I wanted a handy-dandy LED light strip I could stick to the bottom of my monitor and operate via the new standard IOT Matter over Threads protocol.
