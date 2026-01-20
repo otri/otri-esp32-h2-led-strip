@@ -1,16 +1,33 @@
 # ESP32-H2 LED Strip
 
-ESP32-H2 firmware for driving an 80-pixel WS2812 LED strip on GPIO 8 and exposing an RGB-controllable light over Thread as `OTri-LED1`.
+## Motivation
+I wanted a handy-dandy LED light strip I could stick to the bottom of my monitor and operate via the new standard IOT Matter over Threads protocol.
+
+## Mission
+Build a ESP32-H2 firmware for driving an 80-pixel WS2812 LED strip on GPIO 8 and exposing an RGB-controllable light over Thread as `OTri-LED1`.
+
+Add to HomeKit by simply scanning the QR code, fully support the bluetooth discovery and attachment procedure without needing WiFi.  Driven by pairing directly to an Apple TV (3rd Gen) which communicates over Thread protocol.
+
+## TLDR
+Here it is.
+![Desk Set Up](images/desk-setup.jpg)
+
+Taped to the back of my screen.
+![Back of Monitor](images/back-of-monitor.jpg)
 
 ## Goals
-- Drive a WS2812 LED strip (80 LEDs) using RMT
+- Drive a WS2812 LED strip (80 LEDs)
 - Advertise the device on Thread as `OTri-LED1`
 - Expose an RGB controllable light interface via Matter-over-Thread
 
 ## Hardware
-- ESP32-H2 module
-- WS2812 LED strip (80 LEDs)
-- Data pin: GPIO 8
+- ESP32-H2 module (Aliexpress)  https://ja.aliexpress.com/item/1005009516678084.html
+
+![ESP32-H2 SuperMini Dev Board](images/esp32-h2-super-mini.jpg)
+
+- WS2812 LED strip (80 LEDs)  https://ja.aliexpress.com/item/1005007498214829.html
+
+![WS2812B COB LED Strip DC5V](images/ws2812b-cob-led-strip-dc5v.jpg)
 
 ## Development Notes (macOS)
 - Install ESP-IDF via `idf_tools.py` and source the export script
@@ -24,13 +41,14 @@ git clone -b v5.4.1 --depth 1 --filter=blob:none --recurse-submodules --shallow-
 cd esp-idf
 ./install.sh
 ```
-2) Export the environment for each new shell:
+
+2) Export the environment to shell:
 ```bash
 source export.sh
 ```
-3) Use from this project:
+
+3) Configure the project with:
 ```bash
-cd /Users/otri/Projects/Experimental/ESP32-H2-LEDStrip
 idf.py set-target esp32h2
 ```
 
@@ -39,35 +57,14 @@ Notes:
 - If you prefer a different ESP-IDF version, change the `-b` tag above.
 
 ## Matter (ESP-Matter) Notes
-ESP-Matter uses its own repo and pins a specific ESP-IDF version. For Thread + Matter, we will base this project on the official ESP-Matter tree and the recommended ESP-IDF release.
+ESP-Matter uses its own repo, but we need to pin the specific ESP-IDF version that is compatible.  That's why we cloned with the tag `v5.4.1` above, as of this writing this is what our ESP-Matter repo needs. For Thread + Matter, we will base this project on the official ESP-Matter tree and the recommended ESP-IDF release.
+
+Check latest here: https://github.com/espressif/esp-matter?#supported-esp-idf-and-connectedhomeip-versions
 
 ## ESP-Matter Setup (macOS)
-1) Clone ESP-Matter (official) and sync submodules:
-```bash
-git clone --recursive https://github.com/espressif/esp-matter.git
-cd esp-matter
-```
-Optional lighter clone (shallow + shallow submodules):
+1) Clone ESP-Matter (official) and sync submodules (shallow + shallow submodules):
 ```bash
 git clone --depth 1 --recurse-submodules --shallow-submodules https://github.com/espressif/esp-matter.git
-cd esp-matter
-```
-2) Use the ESP-IDF version recommended by ESP-Matter:
-- ESP-Matter currently pins ESP-IDF `v5.4.1`.
-- Install that ESP-IDF version in a separate directory (pin it explicitly).
-3) Source the matching ESP-IDF environment:
-```bash
-source /path/to/esp-idf/export.sh
-```
-If you keep the SDKs in this repo, you can use:
-```bash
-source /Users/otri/Projects/Experimental/ESP32-H2-LEDStrip/export.sh
-```
-4) Build the ESP-Matter light example to verify the toolchain:
-```bash
-cd examples/light
-idf.py set-target esp32h2
-idf.py build
 ```
 
 Notes:
