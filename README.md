@@ -41,7 +41,8 @@ Taped to the back of my screen.
 ## Development Notes (macOS)
 - Install ESP-IDF via `idf_tools.py` and source the export script
 - Configure for esp32h2 : `idf.py set-target esp32h2`
-- Use `idf.py flash monitor` for building, flashing, and showing logs
+- Use `./monitor.sh` to open the serial monitor after setting up the environment
+- The onboard button only toggles the light; long-press factory reset is intentionally disabled
 
 ## ESP-IDF Install
 1) Clone ESP-IDF `v5.4.1` (shallow) and install tools:
@@ -76,9 +77,14 @@ Notes:
 
 
 # Build
-1) Export the environment to shell:
+1) Set up the environment in your shell:
 ```bash
-source export.sh
+source setup_env.sh
+```
+
+If you previously configured this project for a different ESP target or board HAL, clear the build directory before reconfiguring:
+```bash
+rm -rf build
 ```
 
 2) Configure the project with:
@@ -89,6 +95,11 @@ idf.py set-target esp32h2
 3) Build, Flash, and Monitor
 ```bash
 idf.py flash monitor
+```
+
+4) Monitor only
+```bash
+./monitor.sh
 ```
 
 ## Notes
@@ -105,6 +116,11 @@ idf.py flash monitor
 Regular source code changes only needs this:
 ```bash
 idf.py flash monitor
+```
+
+If the firmware is already flashed and you only want serial logs:
+```bash
+./monitor.sh
 ```
 
 ### Partition Table

@@ -17,7 +17,6 @@
 #include <log_heap_numbers.h>
 
 #include <app_priv.h>
-#include <app_reset.h>
 #if CHIP_DEVICE_CONFIG_ENABLE_THREAD
 #include <platform/ESP32/OpenthreadLauncher.h>
 #endif
@@ -25,6 +24,7 @@
 #include <app/server/CommissioningWindowManager.h>
 #include <app/server/Server.h>
 #include <setup_payload/OnboardingCodesUtil.h>
+#include <setup_payload/QRCodeSetupPayloadGenerator.h>
 
 #ifdef CONFIG_ENABLE_SET_CERT_DECLARATION_API
 #include <esp_matter_providers.h>
@@ -54,6 +54,35 @@ extern const uint8_t cd_end[] asm("_binary_certification_declaration_der_end");
 const chip::ByteSpan cdSpan(cd_start, static_cast<size_t>(cd_end - cd_start));
 #endif
 
+static void log_onboarding_codes_if_uncommissioned()
+{
+    if (chip::Server::GetInstance().GetFabricTable().FabricCount() == 0) {
+        constexpr chip::RendezvousInformationFlags kRendezvousFlags(chip::RendezvousInformationFlag::kBLE);
+        char qr_code[chip::QRCodeBasicSetupPayloadGenerator::kMaxQRCodeBase38RepresentationLength + 1] = {};
+        char qr_url[512] = {};
+        char manual_code[32] = {};
+
+        ESP_LOGI(TAG, "Device is uncommissioned; printing onboarding payload");
+
+        chip::MutableCharSpan qr_code_span(qr_code);
+        if (GetQRCode(qr_code_span, kRendezvousFlags) == CHIP_NO_ERROR) {
+            ESP_LOGI(TAG, "SetupQRCode: [%s]", qr_code);
+            if (GetQRCodeUrl(qr_url, sizeof(qr_url), chip::CharSpan::fromCharString(qr_code)) == CHIP_NO_ERROR) {
+                ESP_LOGI(TAG, "SetupQRCodeURL: %s", qr_url);
+            }
+        } else {
+            ESP_LOGE(TAG, "Failed to generate setup QR code");
+        }
+
+        chip::MutableCharSpan manual_code_span(manual_code);
+        if (GetManualPairingCode(manual_code_span, kRendezvousFlags) == CHIP_NO_ERROR) {
+            ESP_LOGI(TAG, "ManualPairingCode: [%s]", manual_code);
+        } else {
+            ESP_LOGE(TAG, "Failed to generate manual pairing code");
+        }
+
+        }
+}
 
 static void app_event_cb(const ChipDeviceEvent *event, intptr_t arg)
 {
@@ -161,8 +190,8 @@ extern "C" void app_main()
     MEMORY_PROFILER_DUMP_HEAP_STAT("Bootup");
 
     app_driver_handle_t light_handle = app_driver_light_init();
-    app_driver_handle_t button_handle = app_driver_button_init();
-    app_reset_button_register(button_handle);
+    app_driver_button_init();
+    ESP_LOGI(TAG, "Factory reset via long-press is disabled for the onboard button");
 
     node::config_t node_config;
 
@@ -225,6 +254,7 @@ extern "C" void app_main()
     ABORT_APP_ON_FAILURE(err == ESP_OK, ESP_LOGE(TAG, "Failed to start Matter, err:%d", err));
 
     MEMORY_PROFILER_DUMP_HEAP_STAT("matter started");
+    log_onboarding_codes_if_uncommissioned();
 
     app_driver_light_set_defaults(light_endpoint_id);
 
